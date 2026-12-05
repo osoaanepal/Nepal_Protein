@@ -285,15 +285,15 @@ export const CheckoutPage = () => {
                 <input
                   type="text"
                   inputMode="numeric"
-                  pattern="[0-9]{1,3}"
-                  maxLength={3}
+                  pattern="[0-9]{1,2}"
+                  maxLength={2}
                   required
                   placeholder="e.g. 03"
                   value={shippingAddress.ward}
                   onChange={(e) =>
                     setShippingAddress({
                       ...shippingAddress,
-                      ward: e.target.value.replace(/\D/g, '').slice(0, 3),
+                      ward: e.target.value.replace(/\D/g, '').slice(0, 2),
                     })
                   }
                   className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
