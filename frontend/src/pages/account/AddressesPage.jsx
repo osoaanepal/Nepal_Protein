@@ -121,6 +121,7 @@ export const AddressesPage = () => {
               <label className="text-xs font-bold text-slate-700 block mb-1">Ward No.</label>
               <input
                 type="text"
+                inputMode="numeric"
                 pattern="[0-9]{1,2}"
                 maxLength={2}
                 required
