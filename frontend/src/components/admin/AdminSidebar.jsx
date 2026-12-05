@@ -8,6 +8,7 @@ import {
   Layers, 
   Award, 
   MessageSquare, 
+  MessageCircle,
   Tag, 
   Image, 
   Settings, 
@@ -17,11 +18,15 @@ import {
   X
 } from 'lucide-react';
 
+import { useAdminMessageStore } from '../../store/adminMessageStore';
+
 export const AdminSidebar = ({ isOpen = false, onClose = () => {} }) => {
   const location = useLocation();
+  const unreadConversations = useAdminMessageStore((state) => state.unreadConversations);
 
   const links = [
     { name: 'Dashboard Overview', path: '/admin', icon: LayoutDashboard },
+    { name: 'Messages', path: '/admin/messages', icon: MessageCircle, badge: unreadConversations },
     { name: 'Products Catalog', path: '/admin/products', icon: Package },
     { name: 'Blog & Content Hub', path: '/admin/blog', icon: BookOpen },
     { name: 'Orders & Fulfillment', path: '/admin/orders', icon: ShoppingBag },
@@ -78,7 +83,18 @@ export const AdminSidebar = ({ isOpen = false, onClose = () => {} }) => {
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{link.name}</span>
+                <span className="truncate flex-1">{link.name}</span>
+                {typeof link.badge === 'number' && link.badge > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                      isActive
+                        ? 'bg-black text-white'
+                        : 'bg-orange-500 text-white'
+                    }`}
+                  >
+                    {link.badge > 99 ? '99+' : link.badge}
+                  </span>
+                )}
               </Link>
             );
           })}

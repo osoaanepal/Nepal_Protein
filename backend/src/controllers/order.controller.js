@@ -70,7 +70,12 @@ export const getMyOrders = async (req, res, next) => {
 
 export const getOrderById = async (req, res, next) => {
   try {
-    const order = await Order.findById(req.params.id).populate('customer', 'name email phone');
+    const order = await Order.findById(req.params.id)
+      .populate('customer', 'name email phone')
+      .populate('paymentInfo.confirmedBy', 'name email')
+      .populate('paymentInfo.refundedBy', 'name email')
+      .populate('paymentInfo.paymentStatusUpdatedBy', 'name email')
+      .populate('paymentInfo.transactions.recordedBy', 'name email');
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
@@ -103,8 +108,19 @@ export const trackOrderByNumber = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Please provide both Order Number and Phone Number.' });
     }
 
+    const rawTrimmed = String(orderNumber).trim();
+    const normalizedOrderNumber = rawTrimmed.replace(/^#+/, '').toUpperCase();
+    if (!normalizedOrderNumber) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid Order Number.' });
+    }
+
+    // Match exact normalized format (NP-YYYYMM-XXXXXX) and remain compatible with legacy stored formats
+    const candidateNumbers = Array.from(
+      new Set([normalizedOrderNumber, rawTrimmed, `#${normalizedOrderNumber}`])
+    );
+
     const order = await Order.findOne({
-      orderNumber: orderNumber.trim(),
+      orderNumber: { $in: candidateNumbers },
       'shippingAddress.phone': phone.trim(),
     }).select('orderNumber orderStatus orderTimeline pricing shippingAddress paymentInfo createdAt');
 
@@ -115,7 +131,7 @@ export const trackOrderByNumber = async (req, res, next) => {
     // NP-SEC-12: Mask sensitive customer PII in public tracking payload
     const maskedTrackingData = {
       _id: order._id,
-      orderNumber: order.orderNumber,
+      orderNumber: String(order.orderNumber || '').replace(/^#+/, ''),
       orderStatus: order.orderStatus,
       orderTimeline: order.orderTimeline,
       createdAt: order.createdAt,

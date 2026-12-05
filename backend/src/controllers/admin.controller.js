@@ -2,86 +2,17 @@ import { Order } from '../models/Order.js';
 import { User } from '../models/User.js';
 import { Product } from '../models/Product.js';
 import { inventoryService } from '../services/inventory.service.js';
+import { revenueService } from '../services/revenue.service.js';
 import { getPaginationParams, buildPaginationMetadata } from '../utils/pagination.js';
 import { escapeRegex } from '../utils/security.js';
 
 export const getDashboardAnalytics = async (req, res, next) => {
   try {
-    const [
-      totalOrders,
-      pendingOrders,
-      deliveredOrders,
-      totalCustomers,
-      totalProducts,
-      lowStockProducts,
-      revenueResult,
-      ordersByStatus,
-      recentOrders,
-      revenueTrends
-    ] = await Promise.all([
-      Order.countDocuments(),
-      Order.countDocuments({ orderStatus: 'PENDING' }),
-      Order.countDocuments({ orderStatus: 'DELIVERED' }),
-      User.countDocuments({ role: 'customer' }),
-      Product.countDocuments({ status: 'published' }),
-      Product.countDocuments({
-        status: 'published',
-        $expr: { $lte: ['$stock', '$lowStockThreshold'] }
-      }),
-      // Total revenue from confirmed/paid/delivered orders
-      Order.aggregate([
-        { $match: { orderStatus: { $ne: 'CANCELLED' } } },
-        { $group: { _id: null, totalRevenue: { $sum: '$pricing.grandTotal' } } }
-      ]),
-      // Status breakdown
-      Order.aggregate([
-        { $group: { _id: '$orderStatus', count: { $sum: 1 } } }
-      ]),
-      // 5 Most recent orders
-      Order.find()
-        .populate('customer', 'name email phone')
-        .sort({ createdAt: -1 })
-        .limit(5),
-      // 30 Days daily revenue aggregation
-      Order.aggregate([
-        {
-          $match: {
-            orderStatus: { $ne: 'CANCELLED' },
-            createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) }
-          }
-        },
-        {
-          $group: {
-            _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
-            dailyRevenue: { $sum: '$pricing.grandTotal' },
-            ordersCount: { $sum: 1 }
-          }
-        },
-        { $sort: { _id: 1 } }
-      ])
-    ]);
-
-    const totalRevenue = revenueResult.length > 0 ? revenueResult[0].totalRevenue : 0;
+    const data = await revenueService.getDashboardRevenueAnalytics();
 
     res.status(200).json({
       success: true,
-      data: {
-        summary: {
-          totalRevenue,
-          totalOrders,
-          pendingOrders,
-          deliveredOrders,
-          totalCustomers,
-          totalProducts,
-          lowStockProducts,
-        },
-        ordersByStatus: ordersByStatus.reduce((acc, curr) => {
-          acc[curr._id] = curr.count;
-          return acc;
-        }, {}),
-        revenueTrends,
-        recentOrders,
-      }
+      data,
     });
   } catch (error) {
     next(error);
@@ -101,9 +32,11 @@ export const getAdminOrders = async (req, res, next) => {
     if (paymentStatus && paymentStatus !== 'ALL') query['paymentInfo.status'] = paymentStatus;
 
     if (search && search.trim()) {
-      const safeSearch = escapeRegex(search.trim());
+      const trimmedSearch = search.trim();
+      const safeSearch = escapeRegex(trimmedSearch);
+      const safeOrderSearch = escapeRegex(trimmedSearch.replace(/^#+/, ''));
       query.$or = [
-        { orderNumber: { $regex: safeSearch, $options: 'i' } },
+        { orderNumber: { $regex: safeOrderSearch || safeSearch, $options: 'i' } },
         { 'shippingAddress.fullName': { $regex: safeSearch, $options: 'i' } },
         { 'shippingAddress.phone': { $regex: safeSearch, $options: 'i' } },
       ];
@@ -112,6 +45,7 @@ export const getAdminOrders = async (req, res, next) => {
     const [orders, total] = await Promise.all([
       Order.find(query)
         .populate('customer', 'name email phone')
+        .populate('paymentInfo.paymentStatusUpdatedBy', 'name email')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
@@ -130,7 +64,16 @@ export const getAdminOrders = async (req, res, next) => {
 
 export const updateOrderStatusAdmin = async (req, res, next) => {
   try {
-    const { orderStatus, paymentStatus, adminNotes, note } = req.body;
+    const {
+      orderStatus,
+      paymentStatus,
+      adminNotes,
+      note,
+      confirmRefundCompleted,
+      refundReference,
+      verificationType,
+      verificationReference,
+    } = req.body;
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
 
@@ -154,23 +97,171 @@ export const updateOrderStatusAdmin = async (req, res, next) => {
       });
     }
 
-    if (paymentStatus) {
-      order.paymentInfo.status = paymentStatus;
-      if (paymentStatus === 'PAID' && !order.paymentInfo.paidAt) {
-        order.paymentInfo.paidAt = new Date();
-      }
-    }
-
     if (adminNotes !== undefined) {
       order.adminNotes = adminNotes;
     }
 
     await order.save();
 
+    if (paymentStatus && paymentStatus !== order.paymentInfo?.status) {
+      await revenueService.updatePaymentStatusByAdmin({
+        orderId: order._id,
+        adminId: req.user._id,
+        paymentStatus,
+        note,
+        confirmRefundCompleted,
+        refundReference,
+        verificationType,
+        verificationReference,
+      });
+    }
+
+    const populatedOrder = await Order.findById(order._id)
+      .populate('customer', 'name email phone')
+      .populate('paymentInfo.confirmedBy', 'name email')
+      .populate('paymentInfo.refundedBy', 'name email')
+      .populate('paymentInfo.paymentStatusUpdatedBy', 'name email')
+      .populate('paymentInfo.transactions.recordedBy', 'name email');
+
     res.status(200).json({
       success: true,
       message: 'Order updated successfully',
-      data: order,
+      data: populatedOrder || order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateOrderPaymentStatusAdmin = async (req, res, next) => {
+  try {
+    const {
+      paymentStatus,
+      note,
+      confirmRefundCompleted,
+      refundReference,
+      verificationType,
+      verificationReference,
+    } = req.body || {};
+
+    const result = await revenueService.updatePaymentStatusByAdmin({
+      orderId: req.params.id,
+      adminId: req.user._id,
+      paymentStatus,
+      note,
+      confirmRefundCompleted,
+      refundReference,
+      verificationType,
+      verificationReference,
+    });
+
+    const populatedOrder = await Order.findById(result.order._id)
+      .populate('customer', 'name email phone')
+      .populate('paymentInfo.confirmedBy', 'name email')
+      .populate('paymentInfo.refundedBy', 'name email')
+      .populate('paymentInfo.paymentStatusUpdatedBy', 'name email')
+      .populate('paymentInfo.transactions.recordedBy', 'name email');
+
+    res.status(200).json({
+      success: true,
+      unchanged: result.unchanged,
+      message: result.message,
+      data: populatedOrder || result.order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const confirmOrderPaymentAdmin = async (req, res, next) => {
+  try {
+    const { transactionRef, note } = req.body || {};
+    const result = await revenueService.confirmCodPayment({
+      orderId: req.params.id,
+      adminId: req.user._id,
+      transactionRef,
+      note,
+    });
+
+    const populatedOrder = await Order.findById(result.order._id)
+      .populate('customer', 'name email phone')
+      .populate('paymentInfo.confirmedBy', 'name email')
+      .populate('paymentInfo.refundedBy', 'name email')
+      .populate('paymentInfo.transactions.recordedBy', 'name email');
+
+    res.status(200).json({
+      success: true,
+      alreadyPaid: result.alreadyPaid,
+      message: result.message,
+      data: populatedOrder || result.order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const requestOrderRefundAdmin = async (req, res, next) => {
+  try {
+    const { reason } = req.body || {};
+    const result = await revenueService.requestOrderRefund({
+      orderId: req.params.id,
+      adminId: req.user._id,
+      reason,
+    });
+
+    const populatedOrder = await Order.findById(result.order._id)
+      .populate('customer', 'name email phone')
+      .populate('paymentInfo.confirmedBy', 'name email')
+      .populate('paymentInfo.refundedBy', 'name email')
+      .populate('paymentInfo.transactions.recordedBy', 'name email');
+
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      data: populatedOrder || result.order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const processOrderRefundAdmin = async (req, res, next) => {
+  try {
+    const { amount, reason, refundReference, idempotencyKey } = req.body || {};
+    const result = await revenueService.processOrderRefund({
+      orderId: req.params.id,
+      adminId: req.user._id,
+      amount,
+      reason,
+      refundReference,
+      idempotencyKey,
+    });
+
+    const populatedOrder = await Order.findById(result.order._id)
+      .populate('customer', 'name email phone')
+      .populate('paymentInfo.confirmedBy', 'name email')
+      .populate('paymentInfo.refundedBy', 'name email')
+      .populate('paymentInfo.transactions.recordedBy', 'name email');
+
+    res.status(200).json({
+      success: true,
+      duplicate: result.duplicate,
+      refundedAmount: result.refundedAmount,
+      message: result.message,
+      data: populatedOrder || result.order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const reconcilePaymentsAdmin = async (req, res, next) => {
+  try {
+    const result = await revenueService.reconcileHistoricalPayments();
+    res.status(200).json({
+      success: true,
+      message: `Inspected ${result.inspectedCount} verified orders and reconciled ${result.reconciledCount} records.`,
+      data: result,
     });
   } catch (error) {
     next(error);
@@ -200,24 +291,15 @@ export const getAdminCustomers = async (req, res, next) => {
       User.countDocuments(query),
     ]);
 
-    // Attach order metrics to each customer
+    // Attach verified payment-based order metrics to each customer
     const enrichedCustomers = await Promise.all(
       customers.map(async (cust) => {
-        const orderStats = await Order.aggregate([
-          { $match: { customer: cust._id, orderStatus: { $ne: 'CANCELLED' } } },
-          {
-            $group: {
-              _id: null,
-              orderCount: { $sum: 1 },
-              totalSpend: { $sum: '$pricing.grandTotal' }
-            }
-          }
-        ]);
+        const orderStats = await revenueService.getCustomerOrderStats(cust._id);
 
         return {
           ...cust,
-          orderCount: orderStats[0]?.orderCount || 0,
-          totalSpend: orderStats[0]?.totalSpend || 0,
+          orderCount: orderStats.orderCount || 0,
+          totalSpend: orderStats.totalSpend || 0,
         };
       })
     );

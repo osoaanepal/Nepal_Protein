@@ -16,6 +16,10 @@ export const initiateEsewa = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Unauthorized' });
     }
 
+    if (['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(order.paymentInfo?.status)) {
+      return res.status(400).json({ success: false, message: 'This order has already been paid.' });
+    }
+
     const payload = await paymentService.createEsewaPaymentPayload({
       order,
     });
@@ -53,6 +57,32 @@ export const verifyEsewa = async (req, res, next) => {
     }
 
     if (!verificationResult.isVerified) {
+      // Only mark as FAILED if gateway verification actually failed (not transient outage) and order is still PENDING
+      if (order && !verificationResult.isUnavailable && order.paymentInfo?.status === 'PENDING') {
+        const failNow = new Date();
+        const failReason = verificationResult.message || 'eSewa payment verification failed.';
+        await Order.findOneAndUpdate(
+          {
+            _id: order._id,
+            'paymentInfo.status': 'PENDING',
+          },
+          {
+            $set: {
+              'paymentInfo.status': 'FAILED',
+              'paymentInfo.failureReason': failReason,
+              'paymentInfo.failedAt': failNow,
+            },
+            $push: {
+              orderTimeline: {
+                status: order.orderStatus,
+                note: `eSewa payment failed: ${failReason}`,
+                updatedAt: failNow,
+              },
+            },
+          }
+        );
+      }
+
       return res.status(400).json({
         success: false,
         isUnavailable: !!verificationResult.isUnavailable,
@@ -92,8 +122,8 @@ export const verifyEsewa = async (req, res, next) => {
       });
     }
 
-    // NP-SEC-03: Handle idempotent repeated callbacks for the already-paid order
-    if (order.paymentInfo?.status === 'PAID') {
+    // NP-SEC-03: Handle idempotent repeated callbacks for already-paid / refunded orders
+    if (['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(order.paymentInfo?.status)) {
       if (order.paymentInfo.transactionId === transactionId) {
         return res.status(200).json({
           success: true,
@@ -103,6 +133,7 @@ export const verifyEsewa = async (req, res, next) => {
             orderNumber: order.orderNumber,
             transactionId,
             grandTotal: order.pricing.grandTotal,
+            paymentStatus: order.paymentInfo.status,
           },
         });
       } else {
@@ -116,26 +147,42 @@ export const verifyEsewa = async (req, res, next) => {
     }
 
     // NP-SEC-03: Atomic state update to prevent race conditions from concurrent callbacks
+    const now = new Date();
+    const txIdempotencyKey = `esewa-${transactionId}`;
     let updatedOrder;
     try {
       updatedOrder = await Order.findOneAndUpdate(
         {
           _id: order._id,
-          'paymentInfo.status': { $ne: 'PAID' },
+          'paymentInfo.status': { $in: ['PENDING', 'FAILED'] },
+          'paymentInfo.transactions.idempotencyKey': { $ne: txIdempotencyKey },
         },
         {
           $set: {
             'paymentInfo.status': 'PAID',
             'paymentInfo.transactionId': transactionId,
             'paymentInfo.transactionUuid': transactionUuid,
-            'paymentInfo.paidAt': new Date(),
+            'paymentInfo.paidAmount': Number(order.pricing.grandTotal),
+            'paymentInfo.paidAt': now,
+            'paymentInfo.failureReason': '',
+            'paymentInfo.failedAt': null,
             orderStatus: 'CONFIRMED',
           },
           $push: {
+            'paymentInfo.transactions': {
+              type: 'PAYMENT',
+              method: 'ESEWA',
+              transactionRef: transactionId,
+              amount: Number(order.pricing.grandTotal),
+              status: 'PAID',
+              idempotencyKey: txIdempotencyKey,
+              note: `Payment verified via eSewa (Ref: ${transactionId})`,
+              recordedAt: now,
+            },
             orderTimeline: {
               status: 'CONFIRMED',
               note: `Payment verified via eSewa (Ref: ${transactionId})`,
-              updatedAt: new Date(),
+              updatedAt: now,
             },
           },
         },
@@ -208,7 +255,7 @@ export const switchToCod = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Unauthorized' });
     }
 
-    if (order.paymentInfo.status === 'PAID') {
+    if (['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(order.paymentInfo.status)) {
       return res.status(400).json({ success: false, message: 'This order is already marked as paid.' });
     }
 
@@ -218,6 +265,8 @@ export const switchToCod = async (req, res, next) => {
 
     order.paymentInfo.method = 'COD';
     order.paymentInfo.status = 'PENDING';
+    order.paymentInfo.failureReason = '';
+    order.paymentInfo.failedAt = null;
     order.orderTimeline.push({
       status: 'PENDING',
       note: 'Payment method switched to Cash on Delivery (COD) following payment gateway issue',
@@ -237,6 +286,72 @@ export const switchToCod = async (req, res, next) => {
       data: {
         orderId: order._id,
         orderNumber: order.orderNumber,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const markEsewaFailed = async (req, res, next) => {
+  try {
+    const { orderId, reason } = req.body;
+    if (!orderId) {
+      return res.status(400).json({ success: false, message: 'Order ID is required.' });
+    }
+
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found.' });
+    }
+
+    if (order.customer.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Unauthorized' });
+    }
+
+    // Never downgrade an already paid/refunded order
+    if (['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(order.paymentInfo?.status)) {
+      return res.status(200).json({
+        success: true,
+        message: 'Order payment is already recorded.',
+        data: { orderId: order._id, paymentStatus: order.paymentInfo.status },
+      });
+    }
+
+    const now = new Date();
+    const failReason = typeof reason === 'string' && reason.trim()
+      ? reason.trim()
+      : 'Customer cancelled or payment failed at eSewa gateway.';
+
+    const updatedOrder = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        'paymentInfo.method': 'ESEWA',
+        'paymentInfo.status': 'PENDING',
+      },
+      {
+        $set: {
+          'paymentInfo.status': 'FAILED',
+          'paymentInfo.failureReason': failReason,
+          'paymentInfo.failedAt': now,
+        },
+        $push: {
+          orderTimeline: {
+            status: order.orderStatus,
+            note: failReason,
+            updatedAt: now,
+          },
+        },
+      },
+      { new: true }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Payment status updated to FAILED.',
+      data: {
+        orderId: order._id,
+        paymentStatus: updatedOrder?.paymentInfo?.status || order.paymentInfo?.status,
       },
     });
   } catch (error) {

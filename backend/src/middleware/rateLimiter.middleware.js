@@ -71,3 +71,17 @@ export const orderTrackRateLimiter = rateLimit({
     message: 'Too many order tracking attempts. Please try again after 15 minutes.'
   }
 });
+
+/**
+ * Rate limiter for support chat message creation to prevent spam/flooding
+ */
+export const messageRateLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: 30, // Limit each IP to 30 chat messages per minute
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'You are sending messages too quickly. Please wait a moment before sending again.'
+  }
+});

@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { Package, ArrowLeft, CheckCircle2, Clock, MapPin, AlertCircle } from 'lucide-react';
 import api from '../../services/api';
 import { formatNpr } from '../../utils/currency';
+import { formatOrderNumber } from '../../utils/orderNumber';
 
 export const OrderDetailPage = () => {
   const { id } = useParams();
@@ -60,7 +61,10 @@ export const OrderDetailPage = () => {
   }
 
   // NP-SEC-05: Only allow direct customer cancellation for unpaid pending orders
-  const isCancellable = order.orderStatus === 'PENDING' && order.paymentInfo?.status !== 'PAID';
+  const payStatus = order.paymentInfo?.status || 'PENDING';
+  const isCancellable =
+    order.orderStatus === 'PENDING' &&
+    !['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(payStatus);
 
   return (
     <div className="p-6 sm:p-8 bg-slate-50 border border-slate-200 rounded-3xl space-y-8 shadow-sm">
@@ -72,7 +76,7 @@ export const OrderDetailPage = () => {
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Orders List</span>
           </Link>
-          <h2 className="text-xl font-black text-brand-navy font-mono">Order #{order.orderNumber}</h2>
+          <h2 className="text-xl font-black text-brand-navy font-mono">Order {formatOrderNumber(order.orderNumber)}</h2>
           <p className="text-xs text-slate-500">Placed on {new Date(order.createdAt).toLocaleString()}</p>
         </div>
 
@@ -192,7 +196,27 @@ export const OrderDetailPage = () => {
             <span>Payment Summary</span>
           </div>
           <p className="text-slate-600">Payment Gateway: <strong className="text-brand-navy">{order.paymentInfo?.method}</strong></p>
-          <p className="text-slate-600">Payment Status: <strong className="text-emerald-700">{order.paymentInfo?.status}</strong></p>
+          <p className="text-slate-600">
+            Payment Status:{' '}
+            <strong
+              className={
+                payStatus === 'PAID'
+                  ? 'text-emerald-700'
+                  : payStatus === 'FAILED'
+                  ? 'text-rose-600'
+                  : payStatus === 'PARTIALLY_REFUNDED' || payStatus === 'REFUNDED'
+                  ? 'text-sky-700'
+                  : 'text-amber-600'
+              }
+            >
+              {payStatus.replace(/_/g, ' ')}
+            </strong>
+          </p>
+          {order.paymentInfo?.refundAmount > 0 && (
+            <p className="text-slate-600">
+              Refunded Amount: <strong className="text-rose-600">{formatNpr(order.paymentInfo.refundAmount)}</strong>
+            </p>
+          )}
           {order.paymentInfo?.transactionId && (
             <p className="text-slate-500 font-mono text-[11px]">Transaction Ref: {order.paymentInfo.transactionId}</p>
           )}

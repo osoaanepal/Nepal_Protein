@@ -56,6 +56,7 @@ import { AdminBannersPage } from './pages/admin/AdminBannersPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
 import { AdminBlogPage } from './pages/admin/AdminBlogPage';
 import { AdminBlogFormPage } from './pages/admin/AdminBlogFormPage';
+import { AdminMessagesPage } from './pages/admin/AdminMessagesPage';
 import { useAuthStore } from './store/authStore';
 
 function App() {
@@ -119,6 +120,7 @@ function App() {
       {/* Admin Protected Dashboard Routes */}
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<AdminDashboardPage />} />
+        <Route path="messages" element={<AdminMessagesPage />} />
         <Route path="products" element={<AdminProductsPage />} />
         <Route path="products/new" element={<AdminProductFormPage />} />
         <Route path="products/edit/:id" element={<AdminProductFormPage />} />

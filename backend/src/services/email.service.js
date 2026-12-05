@@ -218,13 +218,14 @@ class EmailService {
    * Send Order Confirmation Email
    */
   async sendOrderConfirmation({ order, user }) {
+    const cleanOrderNumber = String(order.orderNumber || '').replace(/^#+/, '');
     const safeName = escapeHtml(user.name);
-    const safeOrderNumber = escapeHtml(order.orderNumber);
+    const safeOrderNumber = escapeHtml(cleanOrderNumber);
     const safePaymentMethod = escapeHtml(order.paymentInfo?.method);
     const safeAddress = escapeHtml(`${order.shippingAddress?.streetAddress || ''}, ${order.shippingAddress?.municipality || ''}, ${order.shippingAddress?.district || ''}, ${order.shippingAddress?.province || ''}`);
 
-    const subject = `Order Confirmed - #${order.orderNumber} | Nepal Protein`;
-    const text = `Hello ${user.name},\n\nThank you for your order #${order.orderNumber} at Nepal Protein.\nTotal Amount: Rs. ${order.pricing.grandTotal}\nPayment Method: ${order.paymentInfo.method}\nWe are preparing your items for delivery.\n\nNepal Protein - Authentic Sports Nutrition & Fitness Supplements`;
+    const subject = `Order Confirmed - ${cleanOrderNumber} | Nepal Protein`;
+    const text = `Hello ${user.name},\n\nThank you for your order ${cleanOrderNumber} at Nepal Protein.\nTotal Amount: Rs. ${order.pricing.grandTotal}\nPayment Method: ${order.paymentInfo.method}\nWe are preparing your items for delivery.\n\nNepal Protein - Authentic Sports Nutrition & Fitness Supplements`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
         <div style="background-color: #0f172a; padding: 24px; text-align: center;">
@@ -233,7 +234,7 @@ class EmailService {
         </div>
         <div style="padding: 24px; color: #1e293b;">
           <h2 style="margin-top: 0; color: #0f172a;">Thank you for your order!</h2>
-          <p style="color: #475569;">Order Number: <strong>#${safeOrderNumber}</strong></p>
+          <p style="color: #475569;">Order Number: <strong>${safeOrderNumber}</strong></p>
           <p style="color: #475569;">Payment Method: <strong>${safePaymentMethod}</strong></p>
           <p style="color: #475569;">Total Amount: <strong>Rs. ${Number(order.pricing.grandTotal).toLocaleString()}</strong></p>
           <p style="color: #475569;">Delivery Address: ${safeAddress}</p>

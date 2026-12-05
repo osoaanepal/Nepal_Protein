@@ -279,13 +279,23 @@ export const CheckoutPage = () => {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">Ward No. *</label>
+                <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                  Ward No. *
+                </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{1,3}"
+                  maxLength={3}
                   required
                   placeholder="e.g. 03"
                   value={shippingAddress.ward}
-                  onChange={(e) => setShippingAddress({ ...shippingAddress, ward: e.target.value })}
+                  onChange={(e) =>
+                    setShippingAddress({
+                      ...shippingAddress,
+                      ward: e.target.value.replace(/\D/g, '').slice(0, 3),
+                    })
+                  }
                   className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
                 />
               </div>
@@ -329,8 +339,8 @@ export const CheckoutPage = () => {
               {/* COD Option */}
               <label
                 className={`p-5 rounded-2xl border cursor-pointer flex flex-col justify-between space-y-3 transition ${paymentMethod === 'COD'
-                    ? 'bg-orange-50 border-orange-500 ring-2 ring-orange-500/20'
-                    : 'bg-white border-slate-200 hover:border-slate-300'
+                  ? 'bg-orange-50 border-orange-500 ring-2 ring-orange-500/20'
+                  : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
               >
                 <div className="flex items-center justify-between">
@@ -352,8 +362,8 @@ export const CheckoutPage = () => {
               {/* eSewa Option */}
               <label
                 className={`p-5 rounded-2xl border cursor-pointer flex flex-col justify-between space-y-3 transition ${paymentMethod === 'ESEWA'
-                    ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20'
-                    : 'bg-white border-slate-200 hover:border-slate-300'
+                  ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20'
+                  : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
               >
                 <div className="flex items-center justify-between">

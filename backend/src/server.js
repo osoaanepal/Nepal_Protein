@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import cors from 'cors';
@@ -32,6 +33,9 @@ import adminBlogRoutes from './routes/adminBlog.routes.js';
 import userRoutes from './routes/user.routes.js';
 import contactRoutes from './routes/contact.routes.js';
 import seoRoutes from './routes/seo.routes.js';
+import messageRoutes from './routes/message.routes.js';
+import adminMessageRoutes from './routes/adminMessage.routes.js';
+import { initSocketIO } from './socket/index.js';
 
 const app = express();
 
@@ -70,7 +74,7 @@ const allowedOrigins = Array.from(
   )
 );
 
-app.use(cors({
+const corsOptions = {
   origin: (origin, callback) => {
     // Allow requests with no origin (like mobile apps, curl, Postman, server-to-server)
     if (!origin) {
@@ -95,7 +99,9 @@ app.use(cors({
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept'],
-}));
+};
+
+app.use(cors(corsOptions));
 
 // Request Parsers
 app.use(express.json({ limit: '10mb' }));
@@ -137,6 +143,8 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/blog', blogRoutes);
 app.use('/api/admin/blog', adminBlogRoutes);
 app.use('/api/contact', contactRoutes);
+app.use('/api/messages', messageRoutes);
+app.use('/api/admin/messages', adminMessageRoutes);
 
 // SEO Endpoints (Dynamic Sitemap & Robots.txt)
 app.use('/', seoRoutes);
@@ -147,7 +155,7 @@ if (ENV.NODE_ENV === 'production') {
   const frontendDistPath = path.resolve(__dirname, '../../frontend/dist');
   app.use(express.static(frontendDistPath));
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api')) {
+    if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) {
       return next();
     }
     res.sendFile(path.join(frontendDistPath, 'index.html'));
@@ -162,9 +170,13 @@ app.use(errorHandler);
 const startServer = async () => {
   await connectDB();
 
-  const server = app.listen(ENV.PORT, () => {
+  const httpServer = http.createServer(app);
+  const io = initSocketIO(httpServer, corsOptions);
+
+  httpServer.listen(ENV.PORT, () => {
     console.log(`\n======================================================`);
     console.log(`🚀 Nepal Protein Backend Server running on http://localhost:${ENV.PORT}`);
+    console.log(`🔌 Socket.IO real-time messaging active`);
     console.log(`🛡️  Environment: ${ENV.NODE_ENV}`);
     console.log(`📦 Client URL: ${ENV.CLIENT_URL}`);
     console.log(`======================================================\n`);
@@ -172,9 +184,11 @@ const startServer = async () => {
 
   // Graceful shutdown
   const handleExit = () => {
-    server.close(() => {
-      console.log('Server closed gracefully.');
-      process.exit(0);
+    io.close(() => {
+      httpServer.close(() => {
+        console.log('Server closed gracefully.');
+        process.exit(0);
+      });
     });
   };
 

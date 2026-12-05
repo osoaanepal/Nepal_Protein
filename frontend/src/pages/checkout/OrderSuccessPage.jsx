@@ -3,6 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom';
 import { CheckCircle2, Package, Home } from 'lucide-react';
 import api from '../../services/api';
 import { formatNpr } from '../../utils/currency';
+import { formatOrderNumber } from '../../utils/orderNumber';
 import { SEO } from '../../components/seo/SEO';
 
 export const OrderSuccessPage = () => {
@@ -41,7 +42,7 @@ export const OrderSuccessPage = () => {
         <div className="p-5 rounded-2xl bg-white border border-slate-200 text-left space-y-3 text-xs text-slate-700 shadow-sm">
           <div className="flex justify-between border-b border-slate-100 pb-2">
             <span className="text-slate-500">Order Number:</span>
-            <span className="font-bold text-slate-900 font-mono">{orderNumber || order?.orderNumber}</span>
+            <span className="font-bold text-slate-900 font-mono">{formatOrderNumber(orderNumber || order?.orderNumber)}</span>
           </div>
 
           <div className="flex justify-between border-b border-slate-100 pb-2">

@@ -25,6 +25,53 @@ const orderTimelineSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now },
 }, { _id: false });
 
+const paymentTransactionSchema = new mongoose.Schema({
+  type: {
+    type: String,
+    enum: ['PAYMENT', 'REFUND', 'REVERSAL', 'STATUS_CHANGE'],
+    required: true,
+  },
+  method: {
+    type: String,
+    enum: ['COD', 'ESEWA'],
+    required: true,
+  },
+  transactionRef: {
+    type: String,
+    default: '',
+    trim: true,
+  },
+  amount: {
+    type: Number,
+    required: true,
+    min: 0,
+  },
+  status: {
+    type: String,
+    enum: ['PENDING', 'PAID', 'FAILED', 'PARTIALLY_REFUNDED', 'REFUNDED'],
+    required: true,
+  },
+  idempotencyKey: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  note: {
+    type: String,
+    default: '',
+    trim: true,
+  },
+  recordedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+  },
+  recordedAt: {
+    type: Date,
+    default: Date.now,
+  },
+}, { _id: false });
+
 const orderSchema = new mongoose.Schema({
   orderNumber: {
     type: String,
@@ -68,13 +115,47 @@ const orderSchema = new mongoose.Schema({
     },
     status: {
       type: String,
-      enum: ['PENDING', 'PAID', 'FAILED', 'REFUNDED'],
+      enum: ['PENDING', 'PAID', 'FAILED', 'PARTIALLY_REFUNDED', 'REFUNDED'],
       default: 'PENDING',
       index: true,
     },
     transactionId: { type: String, default: '' },
     transactionUuid: { type: String, default: '', index: true },
+    paidAmount: { type: Number, default: 0, min: 0 },
     paidAt: { type: Date, default: null },
+    confirmedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    confirmedAt: { type: Date, default: null },
+    failureReason: { type: String, default: '' },
+    failedAt: { type: Date, default: null },
+    refundAmount: { type: Number, default: 0, min: 0 },
+    refundStatus: {
+      type: String,
+      enum: ['NONE', 'PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'FAILED'],
+      default: 'NONE',
+      index: true,
+    },
+    refundReference: { type: String, default: '' },
+    refundReason: { type: String, default: '' },
+    refundedAt: { type: Date, default: null },
+    refundedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    paymentStatusUpdatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    paymentStatusUpdatedAt: { type: Date, default: null },
+    transactions: {
+      type: [paymentTransactionSchema],
+      default: [],
+    },
   },
   orderStatus: {
     type: String,
@@ -97,5 +178,7 @@ orderSchema.index(
     partialFilterExpression: { 'paymentInfo.transactionId': { $type: 'string', $gt: '' } },
   }
 );
+
+orderSchema.index({ 'paymentInfo.status': 1, 'paymentInfo.paidAt': -1 });
 
 export const Order = mongoose.model('Order', orderSchema);

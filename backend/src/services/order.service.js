@@ -186,7 +186,11 @@ export const orderService = {
           method: paymentMethod,
           status: 'PENDING',
           transactionId: '',
+          paidAmount: 0,
           paidAt: null,
+          refundAmount: 0,
+          refundStatus: 'NONE',
+          transactions: [],
         },
         orderStatus: 'PENDING',
         orderTimeline: [{
@@ -220,8 +224,8 @@ export const orderService = {
       throw new Error('Not authorized to cancel this order');
     }
 
-    // Guard: Paid orders cannot be cancelled directly by customer
-    if (existing.paymentInfo?.status === 'PAID') {
+    // Guard: Paid or refunded orders cannot be cancelled directly by customer
+    if (['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(existing.paymentInfo?.status)) {
       throw new Error('Paid orders cannot be cancelled directly. Please contact customer support for cancellations and refunds.');
     }
 
@@ -237,7 +241,7 @@ export const orderService = {
     const filter = {
       _id: orderId,
       orderStatus: 'PENDING',
-      'paymentInfo.status': { $ne: 'PAID' },
+      'paymentInfo.status': { $ne: 'PAID', $nin: ['PARTIALLY_REFUNDED', 'REFUNDED'] },
     };
     if (userId) {
       filter.customer = userId;

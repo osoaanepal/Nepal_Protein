@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Package, ChevronRight, AlertCircle, RefreshCw } from 'lucide-react';
 import api from '../../services/api';
 import { formatNpr } from '../../utils/currency';
+import { formatOrderNumber } from '../../utils/orderNumber';
 import { Pagination } from '../../components/common/Pagination';
 
 export const OrdersPage = () => {
@@ -75,7 +76,7 @@ export const OrdersPage = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200">
             <div>
               <span className="text-[11px] text-slate-500 font-mono">Order Ref</span>
-              <h3 className="text-base font-black text-brand-navy font-mono">#{order.orderNumber}</h3>
+              <h3 className="text-base font-black text-brand-navy font-mono">{formatOrderNumber(order.orderNumber)}</h3>
               <p className="text-[11px] text-slate-500">Placed on {new Date(order.createdAt).toLocaleDateString()}</p>
             </div>
 
@@ -107,7 +108,7 @@ export const OrdersPage = () => {
 
           <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
             <span className="text-[11px] text-slate-500">
-              Payment: <strong>{order.paymentInfo?.status}</strong> via <strong>{order.paymentInfo?.method}</strong>
+              Payment: <strong>{(order.paymentInfo?.status || 'PENDING').replace(/_/g, ' ')}</strong> via <strong>{order.paymentInfo?.method}</strong>
             </span>
             <Link
               to={`/account/orders/${order._id}`}

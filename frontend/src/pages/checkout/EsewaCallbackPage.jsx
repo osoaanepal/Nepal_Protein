@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, RefreshCw, Truck } from 'lucide-react';
 import api from '../../services/api';
 import { SEO } from '../../components/seo/SEO';
+import { formatOrderNumber } from '../../utils/orderNumber';
 
 export const EsewaCallbackPage = () => {
   const [searchParams] = useSearchParams();
@@ -23,6 +24,9 @@ export const EsewaCallbackPage = () => {
     if (failedParam === 'true') {
       setStatus('failed');
       setErrorMessage('The eSewa transaction was cancelled or encountered a gateway error.');
+      if (queryOrderId) {
+        api.post('/payments/esewa/mark-failed', { orderId: queryOrderId }).catch(() => {});
+      }
       return;
     }
 
@@ -68,7 +72,7 @@ export const EsewaCallbackPage = () => {
     return () => {
       isMounted = false;
     };
-  }, [dataParam, failedParam, navigate]);
+  }, [dataParam, failedParam, queryOrderId, navigate]);
 
   const handleRetryPayment = async () => {
     if (!orderId) {
@@ -157,7 +161,7 @@ export const EsewaCallbackPage = () => {
               <h2 className="text-xl font-black text-brand-navy">Payment Incomplete</h2>
               {orderNumber && (
                 <p className="text-xs font-mono font-bold text-slate-700 mt-1">
-                  Order #{orderNumber} (Pending)
+                  Order {formatOrderNumber(orderNumber)} (Pending)
                 </p>
               )}
               <p className="text-xs text-slate-600 mt-2 leading-relaxed">

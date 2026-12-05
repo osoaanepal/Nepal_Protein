@@ -333,7 +333,7 @@ export const HomePage = () => {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Chat with Nepal Protein on WhatsApp"
-        className="!fixed !bottom-5 !right-5 !top-auto !left-auto z-[99999] group"
+        className="!fixed !bottom-24 !right-4 sm:!bottom-24 sm:!right-6 !top-auto !left-auto z-30 group"
       >
         <span className="absolute right-16 top-1/2 -translate-y-1/2 whitespace-nowrap rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white opacity-0 group-hover:opacity-100 transition-all duration-300 pointer-events-none">
           Chat with us

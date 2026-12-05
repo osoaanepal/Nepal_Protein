@@ -4,6 +4,7 @@ import { AnnouncementBar } from '../components/layout/AnnouncementBar';
 import { Navbar } from '../components/layout/Navbar';
 import { Footer } from '../components/layout/Footer';
 import { CartDrawer } from '../components/cart/CartDrawer';
+import { CustomerChatWidget } from '../components/chat/CustomerChatWidget';
 import { useAuthStore } from '../store/authStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useWishlistStore } from '../store/wishlistStore';
@@ -34,6 +35,7 @@ export const RootLayout = () => {
       </main>
       <Footer />
       <CartDrawer />
+      <CustomerChatWidget />
     </div>
   );
 };

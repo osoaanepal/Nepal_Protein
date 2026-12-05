@@ -31,18 +31,28 @@ export const getSecurityHeaderOptions = (nodeEnv = ENV.NODE_ENV, clientUrl = ENV
 
   if (clientUrl) {
     try {
-      const origin = new URL(clientUrl).origin;
+      const parsed = new URL(clientUrl);
+      const origin = parsed.origin;
+      const wsOrigin = origin.replace(/^http/, 'ws');
       if (!connectSrc.includes(origin)) {
         connectSrc.push(origin);
+      }
+      if (!connectSrc.includes(wsOrigin)) {
+        connectSrc.push(wsOrigin);
       }
     } catch {}
   }
 
   if (ENV.SITE_URL) {
     try {
-      const origin = new URL(ENV.SITE_URL).origin;
+      const parsed = new URL(ENV.SITE_URL);
+      const origin = parsed.origin;
+      const wsOrigin = origin.replace(/^http/, 'ws');
       if (!connectSrc.includes(origin)) {
         connectSrc.push(origin);
+      }
+      if (!connectSrc.includes(wsOrigin)) {
+        connectSrc.push(wsOrigin);
       }
     } catch {}
   }

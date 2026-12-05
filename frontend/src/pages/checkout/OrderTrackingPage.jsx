@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Truck, CheckCircle2, AlertCircle, MapPin } from 'lucide-react';
 import api from '../../services/api';
 import { SEO } from '../../components/seo/SEO';
+import { formatOrderNumber } from '../../utils/orderNumber';
 
 export const OrderTrackingPage = () => {
   const [orderNumber, setOrderNumber] = useState('');
@@ -17,7 +18,8 @@ export const OrderTrackingPage = () => {
     setLoading(true);
 
     try {
-      const res = await api.get(`/orders/track?orderNumber=${encodeURIComponent(orderNumber.trim())}&phone=${encodeURIComponent(phone.trim())}`);
+      const cleanOrderNumber = formatOrderNumber(orderNumber);
+      const res = await api.get(`/orders/track?orderNumber=${encodeURIComponent(cleanOrderNumber)}&phone=${encodeURIComponent(phone.trim())}`);
       setOrder(res.data.data);
     } catch (err) {
       setError(err.customMessage || 'No matching order found with the provided details.');
@@ -52,7 +54,7 @@ export const OrderTrackingPage = () => {
               <input
                 type="text"
                 required
-                placeholder="e.g. OSO-202609-1234"
+                placeholder="e.g. NP-202612-101951"
                 value={orderNumber}
                 onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
                 className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
@@ -96,7 +98,7 @@ export const OrderTrackingPage = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
             <div>
               <span className="text-[11px] text-slate-500 uppercase tracking-widest font-mono">Order Ref</span>
-              <h2 className="text-xl font-black text-brand-navy font-mono">#{order.orderNumber}</h2>
+              <h2 className="text-xl font-black text-brand-navy font-mono">{formatOrderNumber(order.orderNumber)}</h2>
               <p className="text-xs text-slate-500">Placed on {new Date(order.createdAt).toLocaleDateString()}</p>
             </div>
 
@@ -105,7 +107,7 @@ export const OrderTrackingPage = () => {
                 {order.orderStatus}
               </span>
               <span className="px-3 py-1 bg-white border border-slate-200 text-slate-700 font-medium text-xs rounded-full">
-                Payment: {order.paymentInfo?.status} ({order.paymentInfo?.method})
+                Payment: {(order.paymentInfo?.status || 'PENDING').replace(/_/g, ' ')} ({order.paymentInfo?.method})
               </span>
             </div>
           </div>
