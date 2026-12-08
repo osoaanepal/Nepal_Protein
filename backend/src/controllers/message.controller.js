@@ -182,6 +182,29 @@ export const getAdminUnreadCount = async (req, res, next) => {
 };
 
 /**
+ * Find or create a support conversation for a specific customer (Admin initiated)
+ * POST /api/admin/messages/customer/:customerId
+ */
+export const getOrCreateAdminConversationByCustomer = async (req, res, next) => {
+  try {
+    const result = await messagingService.findOrCreateAdminConversationForCustomer(
+      req.params.customerId
+    );
+
+    if (result.created) {
+      emitConversationStatusEvents({ conversation: result.conversation });
+    }
+
+    res.status(result.created ? 201 : 200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * Retrieve all customer conversations with pagination, search, and unread counts
  * GET /api/admin/messages
  */

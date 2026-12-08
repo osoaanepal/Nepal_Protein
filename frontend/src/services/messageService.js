@@ -42,6 +42,11 @@ export const messageService = {
     return res.data.data;
   },
 
+  findOrCreateAdminConversationByCustomer: async (customerId) => {
+    const res = await api.post(`/admin/messages/customer/${customerId}`);
+    return res.data.data;
+  },
+
   getAdminConversations: async (params = {}) => {
     const res = await api.get('/admin/messages', { params });
     return res.data.data;

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MapPin, Plus, CheckCircle2, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { NEPAL_PROVINCES, NEPAL_DISTRICTS_BY_PROVINCE } from '../../constants/nepalAddresses';
 import api from '../../services/api';

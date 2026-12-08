@@ -504,6 +504,60 @@ export const messagingService = {
   // =========================================================================
 
   /**
+   * Find an existing conversation for a customer or create a new open conversation (Admin only)
+   */
+  findOrCreateAdminConversationForCustomer: async (customerId) => {
+    const validCustomerId = assertValidObjectId(customerId, 'customer ID');
+
+    const customer = await User.findById(validCustomerId)
+      .select('_id name email phone role isActive')
+      .lean();
+
+    if (!customer) {
+      throw createHttpError('Customer account not found or no longer exists.', 404);
+    }
+
+    if (customer.role !== 'customer') {
+      throw createHttpError(
+        'Conversations can only be initiated with customer accounts.',
+        400
+      );
+    }
+
+    // 1. Reuse active (open or pending) conversation if one exists
+    let conversation = await Conversation.findOne({
+      customer: validCustomerId,
+      status: { $in: ['open', 'pending'] },
+    })
+      .populate('customer', 'name email phone avatar')
+      .lean();
+
+    if (conversation) {
+      return { conversation, created: false };
+    }
+
+    // 2. Reuse most recent resolved conversation to preserve existing history
+    const latestResolved = await Conversation.findOne({
+      customer: validCustomerId,
+    })
+      .sort({ updatedAt: -1, _id: -1 })
+      .populate('customer', 'name email phone avatar')
+      .lean();
+
+    if (latestResolved) {
+      return { conversation: latestResolved, created: false };
+    }
+
+    // 3. Create a fresh open conversation atomically (race-safe via partial unique index)
+    const createdDoc = await getOrCreateActiveConversation(validCustomerId);
+    conversation = await Conversation.findById(createdDoc._id)
+      .populate('customer', 'name email phone avatar')
+      .lean();
+
+    return { conversation, created: true };
+  },
+
+  /**
    * Retrieve paginated conversations for the admin inbox with search & status filters
    */
   getAdminConversations: async (query = {}) => {

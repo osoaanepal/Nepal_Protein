@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getAdminUnreadCount,
+  getOrCreateAdminConversationByCustomer,
   getAdminConversations,
   getAdminConversationDetail,
   sendAdminReply,
@@ -14,8 +15,9 @@ const router = express.Router();
 
 router.use(protect, adminOnly);
 
-// Place static routes before parameterized :conversationId routes
+// Place static and specific routes before parameterized :conversationId routes
 router.get('/unread-count', getAdminUnreadCount);
+router.post('/customer/:customerId', getOrCreateAdminConversationByCustomer);
 router.get('/', getAdminConversations);
 router.get('/:conversationId', getAdminConversationDetail);
 router.post('/:conversationId', messageRateLimiter, sendAdminReply);

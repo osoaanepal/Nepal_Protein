@@ -284,6 +284,21 @@ export const AdminMessagesPage = () => {
         setMessages(data.messages || []);
         setMsgPagination(data.pagination || { hasMore: false, oldestMessageId: null });
 
+        // Ensure a newly initiated or opened conversation is visible in the left inbox panel
+        if (data.conversation?._id) {
+          setConversations((prev) => {
+            const exists = prev.some(
+              (c) => String(c._id) === String(data.conversation._id)
+            );
+            if (exists) return prev;
+            if (statusFilter !== 'all' && data.conversation.status !== statusFilter) {
+              return prev;
+            }
+            if (debouncedSearch) return prev;
+            return sortConversations([data.conversation, ...prev]);
+          });
+        }
+
         if (socket?.connected) {
           socket.emit('conversation:join', { conversationId: convId });
         }
@@ -293,15 +308,24 @@ export const AdminMessagesPage = () => {
         }
 
         scrollToBottom('auto');
-        setTimeout(() => replyInputRef.current?.focus(), 100);
       } catch (err) {
         setErrorBanner(err.customMessage || 'Failed to load conversation history.');
       } finally {
         setIsLoadingChat(false);
       }
     },
-    [markConversationAsRead, scrollToBottom, setSearchParams]
+    [markConversationAsRead, scrollToBottom, setSearchParams, statusFilter, debouncedSearch]
   );
+
+  // Focus reply composer reliably once conversation finishes loading
+  useEffect(() => {
+    if (selectedConversation?._id && !isLoadingChat) {
+      const timer = setTimeout(() => {
+        replyInputRef.current?.focus();
+      }, 60);
+      return () => clearTimeout(timer);
+    }
+  }, [selectedConversation?._id, isLoadingChat]);
 
   // Open conversation referenced via URL ?conversation=<id> (e.g. from toast click)
   useEffect(() => {
@@ -990,8 +1014,14 @@ export const AdminMessagesPage = () => {
                     )}
 
                     {messages.length === 0 ? (
-                      <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                        No messages in this conversation yet.
+                      <div className="h-full flex flex-col items-center justify-center text-center px-6 space-y-2 text-xs text-slate-400">
+                        <p className="font-semibold text-slate-300">
+                          No messages in this conversation yet.
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Type a message below to start chatting with{' '}
+                          {selectedConversation.customer?.name || 'this customer'}.
+                        </p>
                       </div>
                     ) : (
                       renderedItems.map((item) => {

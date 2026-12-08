@@ -1,7 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Search, Eye, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  Search,
+  Eye,
+  MessageCircle,
+  ChevronDown,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  X,
+} from 'lucide-react';
 import api from '../../services/api';
+import { messageService } from '../../services/messageService';
 import { formatNpr } from '../../utils/currency';
 import { formatOrderNumber } from '../../utils/orderNumber';
 import { AdminPagination } from '../../components/admin/AdminPagination';
@@ -13,6 +24,7 @@ import {
 } from '../../utils/paymentStatus';
 
 export const AdminOrdersPage = () => {
+  const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -24,6 +36,10 @@ export const AdminOrdersPage = () => {
   // Notification & Modal State
   const [toast, setToast] = useState(null); // { type: 'success' | 'error', text: string }
   const [pendingModal, setPendingModal] = useState(null); // { order, targetStatus }
+
+  // Row Actions Dropdown State
+  const [openDropdown, setOpenDropdown] = useState(null); // { order, top, left, openUpward }
+  const [messagingOrderId, setMessagingOrderId] = useState(null);
 
   const fetchOrders = async () => {
     setLoading(true);
@@ -40,8 +56,113 @@ export const AdminOrdersPage = () => {
   };
 
   useEffect(() => {
+    setOpenDropdown(null);
     fetchOrders();
   }, [statusFilter, paymentStatusFilter, search, page]);
+
+  // Close dropdown on outside click, Escape key, scroll, or resize
+  useEffect(() => {
+    if (!openDropdown) return;
+
+    const handleMouseDown = (e) => {
+      if (
+        e.target.closest('[data-actions-dropdown]') ||
+        e.target.closest('[data-actions-trigger]')
+      ) {
+        return;
+      }
+      if (!messagingOrderId) {
+        setOpenDropdown(null);
+      }
+    };
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !messagingOrderId) {
+        setOpenDropdown(null);
+      }
+    };
+
+    const handleViewportChange = () => {
+      if (!messagingOrderId) {
+        setOpenDropdown(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleViewportChange, true);
+    window.addEventListener('resize', handleViewportChange);
+
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleViewportChange, true);
+      window.removeEventListener('resize', handleViewportChange);
+    };
+  }, [openDropdown, messagingOrderId]);
+
+  const handleToggleActionsDropdown = (e, ord) => {
+    e.stopPropagation();
+    if (messagingOrderId) return;
+
+    if (openDropdown?.order?._id === ord._id) {
+      setOpenDropdown(null);
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 176;
+    const estimatedMenuHeight = 96;
+    const openUpward =
+      window.innerHeight - rect.bottom < estimatedMenuHeight + 16 &&
+      rect.top > estimatedMenuHeight + 16;
+
+    const left = Math.min(
+      Math.max(8, rect.right - menuWidth),
+      window.innerWidth - menuWidth - 8
+    );
+    const top = openUpward ? rect.top - 6 : rect.bottom + 6;
+
+    setOpenDropdown({ order: ord, top, left, openUpward });
+  };
+
+  const handleMessageCustomer = async (ord) => {
+    if (messagingOrderId) return;
+
+    const customerId =
+      typeof ord.customer === 'object' ? ord.customer?._id : ord.customer;
+
+    if (!customerId) {
+      setOpenDropdown(null);
+      setToast({
+        type: 'error',
+        text: 'Customer account is unavailable for this order.',
+      });
+      return;
+    }
+
+    setMessagingOrderId(ord._id);
+    try {
+      const data = await messageService.findOrCreateAdminConversationByCustomer(customerId);
+      const conversationId = data?.conversation?._id;
+      if (!conversationId) {
+        throw new Error('Could not resolve a conversation ID.');
+      }
+      setOpenDropdown(null);
+      navigate(`/admin/messages?conversation=${conversationId}`);
+    } catch (err) {
+      setOpenDropdown(null);
+      setToast({
+        type: 'error',
+        text:
+          err.customMessage ||
+          err.message ||
+          'Failed to open customer conversation.',
+      });
+    } finally {
+      setMessagingOrderId(null);
+    }
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -243,13 +364,21 @@ export const AdminOrdersPage = () => {
                         </span>
                       </td>
                       <td className="p-4 text-right">
-                        <Link
-                          to={`/admin/orders/${ord._id}`}
+                        <button
+                          type="button"
+                          data-actions-trigger={ord._id}
+                          aria-haspopup="menu"
+                          aria-expanded={openDropdown?.order?._id === ord._id}
+                          onClick={(e) => handleToggleActionsDropdown(e, ord)}
                           className="px-3.5 py-1.5 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl inline-flex items-center gap-1.5 shadow-sm transition active:scale-95"
                         >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Manage</span>
-                        </Link>
+                          <span>Actions</span>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                              openDropdown?.order?._id === ord._id ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
                       </td>
                     </tr>
                   );
@@ -278,6 +407,53 @@ export const AdminOrdersPage = () => {
         onClose={() => setPendingModal(null)}
         onSuccess={handlePaymentStatusUpdated}
       />
+
+      {/* Portal Actions Dropdown (prevents clipping by table overflow container) */}
+      {openDropdown &&
+        createPortal(
+          <div
+            data-actions-dropdown="true"
+            role="menu"
+            aria-label={`Actions for order ${formatOrderNumber(openDropdown.order.orderNumber)}`}
+            style={{
+              position: 'fixed',
+              top: `${openDropdown.top}px`,
+              left: `${openDropdown.left}px`,
+              transform: openDropdown.openUpward ? 'translateY(-100%)' : 'none',
+            }}
+            className="z-[9999] w-44 bg-slate-900 border border-slate-700/90 rounded-2xl shadow-2xl py-1.5 overflow-hidden animate-in fade-in"
+          >
+            <Link
+              to={`/admin/orders/${openDropdown.order._id}`}
+              role="menuitem"
+              onClick={() => setOpenDropdown(null)}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-orange-500/15 hover:text-orange-400 transition"
+            >
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>Manage</span>
+            </Link>
+
+            <button
+              type="button"
+              role="menuitem"
+              disabled={Boolean(messagingOrderId)}
+              onClick={() => handleMessageCustomer(openDropdown.order)}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-orange-500/15 hover:text-orange-400 transition disabled:opacity-60 text-left"
+            >
+              {messagingOrderId === openDropdown.order._id ? (
+                <Loader2 className="w-4 h-4 animate-spin text-orange-400 shrink-0" />
+              ) : (
+                <MessageCircle className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                {messagingOrderId === openDropdown.order._id
+                  ? 'Opening...'
+                  : 'Message'}
+              </span>
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

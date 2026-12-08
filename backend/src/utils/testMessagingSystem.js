@@ -619,6 +619,107 @@ async function runTests() {
       syncBody.data.messages.some((m) => m.message === 'Sent while you were offline!'),
       'Offline customer receives persisted admin reply when reconnecting/fetching history'
     );
+
+    // ====================================================
+    // GROUP 4: Admin-Initiated Messaging (Find/Create by Customer ID)
+    // ====================================================
+    console.log('\n--- 4. Admin-Initiated Messaging by Customer ID ---');
+
+    // Non-admin customer blocked from initiating conversation
+    const custInitRes = await fetch(`${baseUrl}/api/admin/messages/customer/${customerBId}`, {
+      method: 'POST',
+      headers: { Cookie: `token=${customerAToken}` },
+    });
+    assert(custInitRes.status === 403, 'Customer blocked from POST /api/admin/messages/customer/:customerId (403)');
+
+    // Invalid customer ObjectId rejected with 400
+    const badCustRes = await fetch(`${baseUrl}/api/admin/messages/customer/not-an-id`, {
+      method: 'POST',
+      headers: { Cookie: `token=${adminToken}` },
+    });
+    assert(badCustRes.status === 400, 'Malformed customerId rejected with 400 Bad Request');
+
+    // Non-existent customer rejected with 404
+    const missingCustId = new mongoose.Types.ObjectId().toString();
+    const missingCustRes = await fetch(`${baseUrl}/api/admin/messages/customer/${missingCustId}`, {
+      method: 'POST',
+      headers: { Cookie: `token=${adminToken}` },
+    });
+    assert(missingCustRes.status === 404, 'Non-existent customer rejected with 404 Not Found');
+
+    // Admin initiates brand-new conversation for Customer B (who has never messaged before)
+    const initB1Res = await fetch(`${baseUrl}/api/admin/messages/customer/${customerBId}`, {
+      method: 'POST',
+      headers: { Cookie: `token=${adminToken}` },
+    });
+    const initB1Body = await initB1Res.json();
+    const convBId = initB1Body.data?.conversation?._id;
+    assert(initB1Res.status === 201 && initB1Body.data.created === true && Boolean(convBId), 'Admin creates new conversation for Customer B (201 Created)');
+
+    // Repeated Message click returns the exact same conversation (no duplicate created)
+    const initB2Res = await fetch(`${baseUrl}/api/admin/messages/customer/${customerBId}`, {
+      method: 'POST',
+      headers: { Cookie: `token=${adminToken}` },
+    });
+    const initB2Body = await initB2Res.json();
+    assert(
+      initB2Res.status === 200 &&
+        initB2Body.data.created === false &&
+        initB2Body.data.conversation._id === convBId,
+      'Repeated Message click reuses existing conversation without creating duplicates'
+    );
+
+    // Admin sends first message to Customer B -> online Customer B receives it in real time
+    let custBFirstMsg = null;
+    custBSocket.on('message:new', (p) => { custBFirstMsg = p; });
+
+    const adminFirstMsgAck = await new Promise((resolve) => {
+      adminSocket.emit(
+        'message:send',
+        {
+          conversationId: convBId,
+          message: 'Hi Sita! Confirming delivery address for your Nepal Protein order.',
+          clientMessageId: 'adm-init-b-1',
+        },
+        resolve
+      );
+    });
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert(adminFirstMsgAck.ok === true, 'Admin sends first message in newly initiated conversation');
+    assert(
+      custBFirstMsg?.message?.message === 'Hi Sita! Confirming delivery address for your Nepal Protein order.' &&
+        custBFirstMsg?.conversation?._id === convBId,
+      'Customer B receives admin-initiated first message in real time via Socket.IO'
+    );
+
+    // Customer B replies -> Admin receives reply in real time in the same conversation
+    let adminReceivedBReply = null;
+    adminSocket.on('message:new', (p) => {
+      if (String(p?.conversation?._id) === String(convBId) && p?.message?.senderRole === 'customer') {
+        adminReceivedBReply = p;
+      }
+    });
+
+    const custBReplyAck = await new Promise((resolve) => {
+      custBSocket.emit(
+        'message:send',
+        {
+          conversationId: convBId,
+          message: 'Yes, please deliver to Lakeside Pokhara!',
+          clientMessageId: 'cust-b-reply-1',
+        },
+        resolve
+      );
+    });
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert(custBReplyAck.ok === true, 'Customer B replies in admin-initiated conversation');
+    assert(
+      adminReceivedBReply?.message?.message === 'Yes, please deliver to Lakeside Pokhara!' &&
+        adminReceivedBReply?.conversation?._id === convBId,
+      'Admin receives Customer B reply in real time in the same conversation'
+    );
   } finally {
     for (const s of socketsToClose) {
       try { s.disconnect(); } catch {}

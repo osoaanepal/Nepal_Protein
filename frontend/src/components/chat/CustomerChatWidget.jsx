@@ -93,6 +93,7 @@ export const CustomerChatWidget = () => {
   const lastTypingSentRef = useRef(false);
   const isOpenRef = useRef(isOpen);
   const conversationIdRef = useRef(null);
+  const conversationStatusRef = useRef(null);
   const hasConnectedOnceRef = useRef(false);
 
   useEffect(() => {
@@ -101,6 +102,7 @@ export const CustomerChatWidget = () => {
 
   useEffect(() => {
     conversationIdRef.current = conversation?._id ? String(conversation._id) : null;
+    conversationStatusRef.current = conversation?.status || null;
   }, [conversation]);
 
   const isCustomer = Boolean(user && user.role === 'customer');
@@ -207,10 +209,21 @@ export const CustomerChatWidget = () => {
       const currentConvId = conversationIdRef.current;
       const incomingConvId = String(updatedConv._id);
 
-      // Accept if it belongs to current conversation or customer has no conversation yet
-      if (!currentConvId || currentConvId === incomingConvId) {
+      // Accept if it belongs to current conversation, customer has no conversation yet,
+      // or an admin initiated a new active thread while an older resolved one was displayed
+      const isReplacingResolved =
+        conversationStatusRef.current === 'resolved' &&
+        updatedConv.status !== 'resolved' &&
+        currentConvId !== incomingConvId;
+
+      if (!currentConvId || currentConvId === incomingConvId || isReplacingResolved) {
+        if ((!currentConvId || isReplacingResolved) && socket.connected) {
+          socket.emit('conversation:join', { conversationId: incomingConvId });
+        }
         setConversation(updatedConv);
-        setMessages((prev) => mergeMessages(prev, [incomingMsg]));
+        setMessages((prev) =>
+          isReplacingResolved ? [incomingMsg] : mergeMessages(prev, [incomingMsg])
+        );
         setAdminTyping(false);
 
         if (isOpenRef.current) {
