@@ -132,11 +132,14 @@ async function resolveProductGalleryImages({
   }
 }
 
+const VALID_PRODUCT_STATUSES = ['draft', 'published', 'archived'];
+const VALID_PRODUCT_STATUS_FILTERS = ['all', ...VALID_PRODUCT_STATUSES];
+
 export const productService = {
   /**
-   * Search and filter products with pagination and aggregation
+   * Search and filter products with pagination, aggregation, and optional admin status counts
    */
-  getProducts: async (queryParams) => {
+  getProducts: async (queryParams, { isAdmin = false } = {}) => {
     const {
       page = 1,
       limit = 12,
@@ -153,17 +156,21 @@ export const productService = {
       isNew,
       status = 'published',
       tag,
+      includeStatusCounts,
     } = queryParams;
 
-    const query = {};
-
-    if (status !== 'all') {
-      query.status = status;
+    const effectiveStatus = isAdmin ? String(status || 'published').trim().toLowerCase() : 'published';
+    if (!VALID_PRODUCT_STATUS_FILTERS.includes(effectiveStatus)) {
+      const err = new Error('Invalid product status filter');
+      err.statusCode = 400;
+      throw err;
     }
+
+    const baseQuery = {};
 
     if (keyword) {
       const safeKeyword = escapeRegex(keyword.trim());
-      query.$or = [
+      baseQuery.$or = [
         { name: { $regex: safeKeyword, $options: 'i' } },
         { shortDescription: { $regex: safeKeyword, $options: 'i' } },
         { sku: { $regex: safeKeyword, $options: 'i' } },
@@ -173,7 +180,7 @@ export const productService = {
 
     if (category) {
       const catDoc = await Category.findOne({ $or: [{ slug: category }, { _id: category.match(/^[0-9a-fA-F]{24}$/) ? category : null }] });
-      if (catDoc) query.category = catDoc._id;
+      if (catDoc) baseQuery.category = catDoc._id;
     }
 
     if (brand) {
@@ -186,24 +193,31 @@ export const productService = {
       }));
       const brandDocs = await Brand.find({ $or: orConditions });
       if (brandDocs.length > 0) {
-        query.brand = { $in: brandDocs.map(b => b._id) };
+        baseQuery.brand = { $in: brandDocs.map(b => b._id) };
       }
     }
 
     if (minPrice || maxPrice) {
-      query.price = {};
-      if (minPrice) query.price.$gte = Number(minPrice);
-      if (maxPrice) query.price.$lte = Number(maxPrice);
+      baseQuery.price = {};
+      if (minPrice) baseQuery.price.$gte = Number(minPrice);
+      if (maxPrice) baseQuery.price.$lte = Number(maxPrice);
     }
 
     if (inStock === 'true') {
-      query.stock = { $gt: 0 };
+      baseQuery.stock = { $gt: 0 };
+    } else if (isAdmin && inStock === 'low') {
+      baseQuery.$expr = { $lte: ['$stock', '$lowStockThreshold'] };
     }
 
-    if (isFeatured === 'true') query.isFeatured = true;
-    if (isBestSeller === 'true') query.isBestSeller = true;
-    if (isNewArrival === 'true' || isNew === 'true') query.isNewArrival = true;
-    if (tag) query.tags = tag.toLowerCase();
+    if (isFeatured === 'true') baseQuery.isFeatured = true;
+    if (isBestSeller === 'true') baseQuery.isBestSeller = true;
+    if (isNewArrival === 'true' || isNew === 'true') baseQuery.isNewArrival = true;
+    if (tag) baseQuery.tags = tag.toLowerCase();
+
+    const query = { ...baseQuery };
+    if (effectiveStatus !== 'all') {
+      query.status = effectiveStatus;
+    }
 
     // Sort order
     let sortOptions = { createdAt: -1 };
@@ -212,13 +226,16 @@ export const productService = {
     else if (sortBy === 'rating') sortOptions = { ratingAverage: -1, ratingCount: -1 };
     else if (sortBy === 'popular') sortOptions = { soldCount: -1 };
     else if (sortBy === 'name-asc') sortOptions = { name: 1 };
+    else if (sortBy === 'name-desc') sortOptions = { name: -1 };
 
     const { page: pageNum, limit: limitNum, skip } = getPaginationParams(queryParams, {
       defaultLimit: 12,
       maxLimit: 100,
     });
 
-    const [products, total] = await Promise.all([
+    const shouldIncludeCounts = isAdmin && (includeStatusCounts === 'true' || includeStatusCounts === true);
+
+    const [products, total, statusAggregation] = await Promise.all([
       Product.find(query)
         .populate('category', 'name slug')
         .populate('brand', 'name slug logo isActive description')
@@ -227,20 +244,41 @@ export const productService = {
         .limit(limitNum)
         .lean({ virtuals: true }),
       Product.countDocuments(query),
+      shouldIncludeCounts
+        ? Product.aggregate([
+            { $match: baseQuery },
+            { $group: { _id: '$status', count: { $sum: 1 } } },
+          ])
+        : Promise.resolve(null),
     ]);
+
+    let statusCounts;
+    if (statusAggregation) {
+      statusCounts = { all: 0, published: 0, draft: 0, archived: 0 };
+      for (const row of statusAggregation) {
+        statusCounts.all += row.count;
+        if (VALID_PRODUCT_STATUSES.includes(row._id)) {
+          statusCounts[row._id] = row.count;
+        }
+      }
+    }
 
     return {
       products,
       pagination: buildPaginationMetadata(total, pageNum, limitNum),
+      ...(statusCounts ? { statusCounts } : {}),
     };
   },
 
   /**
    * Get single product by slug or ID
    */
-  getProductBySlugOrId: async (identifier) => {
+  getProductBySlugOrId: async (identifier, { isAdmin = false } = {}) => {
     const isId = identifier.match(/^[0-9a-fA-F]{24}$/);
     const query = isId ? { _id: identifier } : { slug: identifier };
+    if (!isAdmin) {
+      query.status = 'published';
+    }
 
     const product = await Product.findOne(query)
       .populate('category', 'name slug')
@@ -361,7 +399,14 @@ export const productService = {
     if (updateData.lowStockThreshold !== undefined) product.lowStockThreshold = Number(updateData.lowStockThreshold);
     if (updateData.usageInstructions !== undefined) product.usageInstructions = updateData.usageInstructions;
     if (updateData.weight !== undefined) product.weight = updateData.weight;
-    if (updateData.status !== undefined) product.status = updateData.status;
+    if (updateData.status !== undefined) {
+      if (!VALID_PRODUCT_STATUSES.includes(updateData.status)) {
+        const err = new Error('Invalid product status');
+        err.statusCode = 400;
+        throw err;
+      }
+      product.status = updateData.status;
+    }
     if (updateData.isFeatured !== undefined) product.isFeatured = updateData.isFeatured === 'true' || updateData.isFeatured === true;
     if (updateData.isBestSeller !== undefined) product.isBestSeller = updateData.isBestSeller === 'true' || updateData.isBestSeller === true;
     if (updateData.isNewArrival !== undefined || updateData.isNew !== undefined) {

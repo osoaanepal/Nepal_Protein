@@ -20,7 +20,8 @@
     "test:image-reorder": "node src/utils/testProductImageReordering.js",
     "test:messaging": "node src/utils/testMessagingSystem.js",
     "test:revenue": "node src/utils/testPaymentRevenueSystem.js",
-    "test": "node src/utils/testSeoValidation.js && node src/utils/testPagination.js && node src/utils/testPhase1Security.js && node src/utils/testPhase2Security.js && node src/utils/testPhase3Security.js && node src/utils/testPhase4Security.js && node src/utils/testAuthRegression.js && node src/utils/testProductImageReordering.js && node src/utils/testMessagingSystem.js && node src/utils/testPaymentRevenueSystem.js"
+    "test:product-filters": "node src/utils/testProductStatusFilters.js",
+    "test": "node src/utils/testSeoValidation.js && node src/utils/testPagination.js && node src/utils/testPhase1Security.js && node src/utils/testPhase2Security.js && node src/utils/testPhase3Security.js && node src/utils/testPhase4Security.js && node src/utils/testAuthRegression.js && node src/utils/testProductImageReordering.js && node src/utils/testMessagingSystem.js && node src/utils/testPaymentRevenueSystem.js && node src/utils/testProductStatusFilters.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

@@ -2,7 +2,8 @@ import { productService } from '../services/product.service.js';
 
 export const getProducts = async (req, res, next) => {
   try {
-    const result = await productService.getProducts(req.query);
+    const isAdmin = req.user?.role === 'admin';
+    const result = await productService.getProducts(req.query, { isAdmin });
     res.status(200).json({ success: true, ...result });
   } catch (error) {
     next(error);
@@ -38,7 +39,8 @@ export const getNewArrivals = async (req, res, next) => {
 
 export const getProductBySlug = async (req, res, next) => {
   try {
-    const product = await productService.getProductBySlugOrId(req.params.slug);
+    const isAdmin = req.user?.role === 'admin';
+    const product = await productService.getProductBySlugOrId(req.params.slug, { isAdmin });
     if (!product) {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
