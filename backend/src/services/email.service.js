@@ -169,7 +169,7 @@ class EmailService {
           </p>
         </div>
         <div style="background-color: #f8fafc; padding: 16px 24px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8;">
-          © ${new Date().getFullYear()} Nepal Protein. All rights reserved. Kathmandu, Nepal.
+          © ${new Date().getFullYear()} Nepal Protein. All rights reserved. Birgunj, Nepal.
         </div>
       </div>
     `;
@@ -206,7 +206,7 @@ class EmailService {
           </p>
         </div>
         <div style="background-color: #f8fafc; padding: 16px 24px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8;">
-          © ${new Date().getFullYear()} Nepal Protein. All rights reserved. Kathmandu, Nepal.
+          © ${new Date().getFullYear()} Nepal Protein. All rights reserved. Birgunj, Nepal.
         </div>
       </div>
     `;
@@ -240,12 +240,256 @@ class EmailService {
           <p style="color: #475569;">Delivery Address: ${safeAddress}</p>
         </div>
         <div style="background-color: #f8fafc; padding: 16px 24px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8;">
-          © ${new Date().getFullYear()} Nepal Protein. All rights reserved. Kathmandu, Nepal.
+          © ${new Date().getFullYear()} Nepal Protein. All rights reserved. Birgunj, Nepal.
         </div>
       </div>
     `;
 
     return this.sendMail({ to: user.email, subject, text, html });
+  }
+
+  /**
+   * Send New Order Notification Email to Store Admin
+   * Recipient is strictly resolved from ADMIN_EMAIL environment variable (or explicit toEmail override).
+   */
+  async sendAdminNewOrderNotification({ order, user, toEmail }) {
+    const recipient = String(toEmail || process.env.ADMIN_EMAIL || ENV.ADMIN?.EMAIL || '').trim();
+    if (!recipient) {
+      console.warn('[Email Service] ADMIN_EMAIL is not configured; skipping admin new order notification.');
+      return { success: false, skipped: true, reason: 'ADMIN_EMAIL_NOT_CONFIGURED' };
+    }
+
+    const cleanOrderNumber = String(order.orderNumber || '').replace(/^#+/, '').replace(/[\r\n]+/g, ' ').trim();
+    const customerName = user?.name || order.shippingAddress?.fullName || 'Customer';
+    const customerEmail = user?.email || 'Not provided';
+    const customerPhone = order.shippingAddress?.phone || user?.phone || 'Not provided';
+
+    const shipping = order.shippingAddress || {};
+    const addressLines = [
+      shipping.streetAddress,
+      shipping.ward ? `Ward ${shipping.ward}` : '',
+      shipping.municipality,
+      shipping.district,
+      shipping.province,
+    ].filter(Boolean).join(', ');
+
+    const paymentMethod = order.paymentInfo?.method === 'ESEWA' ? 'eSewa' : (order.paymentInfo?.method || 'COD');
+    const paymentStatus = order.paymentInfo?.status || 'PENDING';
+    const subtotal = Number(order.pricing?.itemsSubtotal || 0);
+    const couponDiscount = Number(order.pricing?.couponDiscount || 0);
+    const deliveryCharge = Number(order.pricing?.deliveryFee || 0);
+    const grandTotal = Number(order.pricing?.grandTotal || 0);
+
+    let formattedOrderDate;
+    try {
+      formattedOrderDate = new Date(order.createdAt || Date.now()).toLocaleString('en-US', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kathmandu',
+      }) + ' NPT';
+    } catch {
+      formattedOrderDate = new Date(order.createdAt || Date.now()).toUTCString();
+    }
+
+    const clientBase = String(ENV.CLIENT_URL || ENV.SITE_URL || 'http://localhost:5173')
+      .split(',')[0]
+      .trim()
+      .replace(/\/+$/, '');
+    const adminOrderUrl = order._id
+      ? `${clientBase}/admin/orders/${order._id}`
+      : `${clientBase}/admin/orders`;
+
+    const items = Array.isArray(order.items) ? order.items : [];
+    const safeOrderNumber = escapeHtml(cleanOrderNumber);
+    const safeCustomerName = escapeHtml(customerName);
+    const safeCustomerEmail = escapeHtml(customerEmail);
+    const safeCustomerPhone = escapeHtml(customerPhone);
+    const safeRecipientName = escapeHtml(shipping.fullName || customerName);
+    const safeAddress = escapeHtml(addressLines || 'Not provided');
+    const safeLandmark = escapeHtml(shipping.landmark || '');
+    const safePaymentMethod = escapeHtml(paymentMethod);
+    const safePaymentStatus = escapeHtml(paymentStatus);
+    const safeTransactionId = escapeHtml(order.paymentInfo?.transactionId || '');
+    const safeOrderDate = escapeHtml(formattedOrderDate);
+    const safeCustomerNote = escapeHtml(order.customerNote || '');
+    const safeAdminOrderUrl = escapeHtml(adminOrderUrl);
+
+    const itemsHtmlRows = items.map((item) => {
+      const unitPrice = Number(item.price || 0);
+      const qty = Number(item.quantity || 1);
+      const lineTotal = Number(item.subtotal ?? unitPrice * qty);
+      const safeItemName = escapeHtml(item.name || 'Product');
+      const safeVariant = item.variantName ? `<div style="font-size: 11px; color: #64748b;">Variant: ${escapeHtml(item.variantName)}</div>` : '';
+      const safeSku = item.sku ? `<div style="font-size: 11px; color: #94a3b8;">SKU: ${escapeHtml(item.sku)}</div>` : '';
+      return `
+        <tr>
+          <td style="padding: 10px 8px; border-bottom: 1px solid #e2e8f0; color: #0f172a; vertical-align: top;">
+            <strong>${safeItemName}</strong>
+            ${safeVariant}
+            ${safeSku}
+          </td>
+          <td style="padding: 10px 8px; border-bottom: 1px solid #e2e8f0; text-align: center; color: #334155; vertical-align: top;">${qty}</td>
+          <td style="padding: 10px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #334155; vertical-align: top;">Rs. ${unitPrice.toLocaleString()}</td>
+          <td style="padding: 10px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; color: #0f172a; font-weight: 600; vertical-align: top;">Rs. ${lineTotal.toLocaleString()}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const itemsPlainLines = items.map((item) => {
+      const unitPrice = Number(item.price || 0);
+      const qty = Number(item.quantity || 1);
+      const lineTotal = Number(item.subtotal ?? unitPrice * qty);
+      const variantPart = item.variantName ? ` (${item.variantName})` : '';
+      return `- ${item.name || 'Product'}${variantPart} | Qty: ${qty} | Unit Price: Rs. ${unitPrice.toLocaleString()} | Total: Rs. ${lineTotal.toLocaleString()}`;
+    }).join('\n');
+
+    const subject = `New Order Received - ${cleanOrderNumber} (Rs. ${grandTotal.toLocaleString()}) | Nepal Protein`;
+    const text = [
+      'New Order Received',
+      '',
+      `Order Number: ${cleanOrderNumber}`,
+      `Order Date: ${formattedOrderDate}`,
+      `Payment Method: ${paymentMethod}`,
+      `Payment Status: ${paymentStatus}`,
+      order.paymentInfo?.transactionId ? `Transaction Ref: ${order.paymentInfo.transactionId}` : null,
+      '',
+      'Customer Information:',
+      `Name: ${customerName}`,
+      `Email: ${customerEmail}`,
+      `Phone: ${customerPhone}`,
+      '',
+      'Delivery Address:',
+      `Recipient: ${shipping.fullName || customerName}`,
+      `Address: ${addressLines}`,
+      shipping.landmark ? `Landmark: ${shipping.landmark}` : null,
+      `Phone: ${customerPhone}`,
+      '',
+      'Order Items:',
+      itemsPlainLines,
+      '',
+      `Subtotal: Rs. ${subtotal.toLocaleString()}`,
+      couponDiscount > 0 ? `Coupon Discount: - Rs. ${couponDiscount.toLocaleString()}` : null,
+      `Delivery Charge: Rs. ${deliveryCharge.toLocaleString()}`,
+      `Grand Total: Rs. ${grandTotal.toLocaleString()}`,
+      order.customerNote ? `\nCustomer Note: ${order.customerNote}` : null,
+      '',
+      `View Order in Admin Dashboard: ${adminOrderUrl}`,
+    ].filter((line) => line !== null).join('\n');
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+        <div style="background-color: #0f172a; padding: 24px; text-align: center;">
+          <h1 style="color: #f97316; margin: 0; font-size: 26px; letter-spacing: 2px;">NEPAL PROTEIN</h1>
+          <p style="color: #94a3b8; margin: 4px 0 0 0; font-size: 13px;">Admin Order Notification</p>
+        </div>
+
+        <div style="padding: 24px; color: #1e293b;">
+          <h2 style="margin-top: 0; margin-bottom: 16px; font-size: 20px; color: #0f172a; border-bottom: 2px solid #f1f5f9; padding-bottom: 12px;">
+            New Order Received
+          </h2>
+
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 14px; background-color: #f8fafc; border-radius: 6px;">
+            <tr>
+              <td style="padding: 8px 12px; color: #64748b; font-weight: bold; width: 150px;">Order Number:</td>
+              <td style="padding: 8px 12px; color: #0f172a; font-weight: 700;">${safeOrderNumber}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 12px; color: #64748b; font-weight: bold;">Order Date:</td>
+              <td style="padding: 8px 12px; color: #0f172a;">${safeOrderDate}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 12px; color: #64748b; font-weight: bold;">Payment Method:</td>
+              <td style="padding: 8px 12px; color: #0f172a; font-weight: 600;">${safePaymentMethod}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 12px; color: #64748b; font-weight: bold;">Payment Status:</td>
+              <td style="padding: 8px 12px; color: #0f172a; font-weight: 700;">${safePaymentStatus}</td>
+            </tr>
+            ${safeTransactionId ? `
+            <tr>
+              <td style="padding: 8px 12px; color: #64748b; font-weight: bold;">Transaction Ref:</td>
+              <td style="padding: 8px 12px; color: #0f172a; font-family: monospace;">${safeTransactionId}</td>
+            </tr>` : ''}
+          </table>
+
+          <h3 style="margin: 20px 0 8px 0; font-size: 15px; color: #0f172a;">Customer &amp; Delivery Details</h3>
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 14px;">
+            <tr>
+              <td style="padding: 6px 0; color: #64748b; width: 150px; font-weight: bold;">Customer Name:</td>
+              <td style="padding: 6px 0; color: #0f172a; font-weight: 600;">${safeCustomerName}</td>
+            </tr>
+            <tr>
+              <td style="padding: 6px 0; color: #64748b; font-weight: bold;">Customer Email:</td>
+              <td style="padding: 6px 0; color: #0f172a;">${safeCustomerEmail}</td>
+            </tr>
+            <tr>
+              <td style="padding: 6px 0; color: #64748b; font-weight: bold;">Customer Phone:</td>
+              <td style="padding: 6px 0; color: #0f172a;">${safeCustomerPhone}</td>
+            </tr>
+            <tr>
+              <td style="padding: 6px 0; color: #64748b; font-weight: bold; vertical-align: top;">Delivery Address:</td>
+              <td style="padding: 6px 0; color: #0f172a; line-height: 1.5;">
+                <strong>${safeRecipientName}</strong><br />
+                ${safeAddress}
+                ${safeLandmark ? `<br /><span style="color: #64748b; font-size: 12px;">Landmark: ${safeLandmark}</span>` : ''}
+              </td>
+            </tr>
+            ${safeCustomerNote ? `
+            <tr>
+              <td style="padding: 6px 0; color: #64748b; font-weight: bold; vertical-align: top;">Customer Note:</td>
+              <td style="padding: 6px 0; color: #334155;">${safeCustomerNote}</td>
+            </tr>` : ''}
+          </table>
+
+          <h3 style="margin: 20px 0 8px 0; font-size: 15px; color: #0f172a;">Ordered Items</h3>
+          <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 16px;">
+            <thead>
+              <tr style="background-color: #f1f5f9; color: #0f172a;">
+                <th style="padding: 10px 8px; text-align: left; border-bottom: 2px solid #e2e8f0;">Product</th>
+                <th style="padding: 10px 8px; text-align: center; border-bottom: 2px solid #e2e8f0;">Qty</th>
+                <th style="padding: 10px 8px; text-align: right; border-bottom: 2px solid #e2e8f0;">Unit Price</th>
+                <th style="padding: 10px 8px; text-align: right; border-bottom: 2px solid #e2e8f0;">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsHtmlRows}
+            </tbody>
+          </table>
+
+          <table style="width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; background-color: #f8fafc; border-radius: 6px;">
+            <tr>
+              <td style="padding: 8px 12px; color: #475569;">Subtotal</td>
+              <td style="padding: 8px 12px; text-align: right; color: #0f172a; font-weight: 600;">Rs. ${subtotal.toLocaleString()}</td>
+            </tr>
+            ${couponDiscount > 0 ? `
+            <tr>
+              <td style="padding: 8px 12px; color: #16a34a;">Coupon Discount${order.couponApplied?.code ? ` (${escapeHtml(order.couponApplied.code)})` : ''}</td>
+              <td style="padding: 8px 12px; text-align: right; color: #16a34a; font-weight: 600;">- Rs. ${couponDiscount.toLocaleString()}</td>
+            </tr>` : ''}
+            <tr>
+              <td style="padding: 8px 12px; color: #475569;">Delivery Charge</td>
+              <td style="padding: 8px 12px; text-align: right; color: #0f172a; font-weight: 600;">Rs. ${deliveryCharge.toLocaleString()}</td>
+            </tr>
+            <tr style="border-top: 2px solid #e2e8f0;">
+              <td style="padding: 10px 12px; color: #0f172a; font-weight: 700; font-size: 15px;">Grand Total</td>
+              <td style="padding: 10px 12px; text-align: right; color: #f97316; font-weight: 700; font-size: 16px;">Rs. ${grandTotal.toLocaleString()}</td>
+            </tr>
+          </table>
+
+          <div style="margin: 28px 0 8px 0; text-align: center;">
+            <a href="${safeAdminOrderUrl}" style="display: inline-block; background-color: #f97316; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 14px; padding: 12px 24px; border-radius: 6px;">
+              View Order in Admin Dashboard
+            </a>
+          </div>
+        </div>
+
+        <div style="background-color: #f8fafc; padding: 16px 24px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 12px; color: #94a3b8;">
+          © ${new Date().getFullYear()} Nepal Protein. All rights reserved. Birgunj, Nepal.
+        </div>
+      </div>
+    `;
+
+    return this.sendMail({ to: recipient, subject, text, html });
   }
 
   /**
@@ -304,7 +548,7 @@ class EmailService {
           </p>
         </div>
         <div style="background-color: #f8fafc; padding: 14px 24px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 11px; color: #94a3b8;">
-          © ${new Date().getFullYear()} Nepal Protein. Automated Notification.
+          © ${new Date().getFullYear()} Nepal Protein. All rights reserved. Birgunj, Nepal.
         </div>
       </div>
     `;

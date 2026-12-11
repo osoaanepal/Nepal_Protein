@@ -282,5 +282,88 @@ export const orderService = {
     }
 
     return updatedOrder;
-  }
+  },
+
+  /**
+   * Dispatch customer confirmation and admin new-order notifications at most once per order.
+   * Uses atomic conditional updates on Order.notifications to prevent duplicate emails across retries/callbacks.
+   * Never throws so email failures never affect successful order placement or payment verification.
+   */
+  dispatchOrderNotifications: async ({ order, user }) => {
+    if (!order || !order._id || !user) {
+      return { customer: null, admin: null };
+    }
+
+    const results = { customer: null, admin: null };
+
+    // 1. Customer order confirmation email
+    if (user.email) {
+      try {
+        const claimedCustomerOrder = await Order.findOneAndUpdate(
+          {
+            _id: order._id,
+            'notifications.customerOrderConfirmationSentAt': { $in: [null] },
+          },
+          {
+            $set: { 'notifications.customerOrderConfirmationSentAt': new Date() },
+          },
+          { new: true }
+        );
+
+        if (claimedCustomerOrder) {
+          const customerRes = await emailService.sendOrderConfirmation({
+            order: claimedCustomerOrder,
+            user,
+          });
+          results.customer = customerRes;
+
+          if (customerRes && customerRes.success === false) {
+            await Order.findOneAndUpdate(
+              { _id: order._id },
+              { $set: { 'notifications.customerOrderConfirmationSentAt': null } }
+            ).catch(() => {});
+          }
+        } else {
+          results.customer = { success: true, skippedDuplicate: true };
+        }
+      } catch (err) {
+        console.error('[Order Notification] Customer email failed:', err.message);
+      }
+    }
+
+    // 2. Admin new order notification email (uses ADMIN_EMAIL)
+    try {
+      const claimedAdminOrder = await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          'notifications.adminNewOrderSentAt': { $in: [null] },
+        },
+        {
+          $set: { 'notifications.adminNewOrderSentAt': new Date() },
+        },
+        { new: true }
+      );
+
+      if (claimedAdminOrder) {
+        const adminRes = await emailService.sendAdminNewOrderNotification({
+          order: claimedAdminOrder,
+          user,
+        });
+        results.admin = adminRes;
+
+        if (adminRes && adminRes.success === false && !adminRes.skipped) {
+          await Order.findOneAndUpdate(
+            { _id: order._id },
+            { $set: { 'notifications.adminNewOrderSentAt': null } }
+          ).catch(() => {});
+        }
+      } else {
+        results.admin = { success: true, skippedDuplicate: true };
+      }
+    } catch (err) {
+      console.error('[Order Notification] Admin email failed:', err.message);
+    }
+
+    return results;
+  },
 };

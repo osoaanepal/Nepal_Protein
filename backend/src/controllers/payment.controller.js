@@ -1,6 +1,6 @@
 import { paymentService } from '../services/payment.service.js';
+import { orderService } from '../services/order.service.js';
 import { Order } from '../models/Order.js';
-import { emailService } from '../services/email.service.js';
 import { User } from '../models/User.js';
 
 export const initiateEsewa = async (req, res, next) => {
@@ -221,10 +221,10 @@ export const verifyEsewa = async (req, res, next) => {
       });
     }
 
-    // Dispatch order confirmation email
+    // Dispatch customer confirmation and admin notification emails once
     const customer = await User.findById(updatedOrder.customer);
     if (customer) {
-      emailService.sendOrderConfirmation({ order: updatedOrder, user: customer }).catch(() => {});
+      orderService.dispatchOrderNotifications({ order: updatedOrder, user: customer }).catch(() => {});
     }
 
     res.status(200).json({
@@ -274,10 +274,10 @@ export const switchToCod = async (req, res, next) => {
     });
     await order.save();
 
-    // Dispatch order confirmation email for COD
+    // Dispatch customer confirmation and admin notification emails once for COD
     const customer = await User.findById(order.customer);
     if (customer) {
-      emailService.sendOrderConfirmation({ order, user: customer }).catch(() => {});
+      orderService.dispatchOrderNotifications({ order, user: customer }).catch(() => {});
     }
 
     res.status(200).json({

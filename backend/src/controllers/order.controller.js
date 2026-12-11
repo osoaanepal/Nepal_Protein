@@ -1,7 +1,6 @@
 import { orderService } from '../services/order.service.js';
 import { paymentService } from '../services/payment.service.js';
 import { Order } from '../models/Order.js';
-import { emailService } from '../services/email.service.js';
 import { getPaginationParams, buildPaginationMetadata } from '../utils/pagination.js';
 import { maskName, maskPhone } from '../utils/security.js';
 
@@ -25,8 +24,8 @@ export const createOrder = async (req, res, next) => {
         order,
       });
     } else if (paymentMethod === 'COD') {
-      // Send confirmation email asynchronously
-      emailService.sendOrderConfirmation({ order, user: req.user }).catch(() => {});
+      // Send customer confirmation & admin notification asynchronously without blocking response
+      orderService.dispatchOrderNotifications({ order, user: req.user }).catch(() => {});
     }
 
     res.status(201).json({

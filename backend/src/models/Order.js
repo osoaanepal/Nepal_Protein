@@ -166,6 +166,10 @@ const orderSchema = new mongoose.Schema({
   orderTimeline: [orderTimelineSchema],
   customerNote: { type: String, default: '' },
   adminNotes: { type: String, default: '' },
+  notifications: {
+    customerOrderConfirmationSentAt: { type: Date, default: null },
+    adminNewOrderSentAt: { type: Date, default: null },
+  },
 }, {
   timestamps: true,
 });
